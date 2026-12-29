@@ -45,7 +45,7 @@ PartiuMenu runs **separate AI workflows with strict permission boundaries** — 
 ## System Architecture
 
 ```mermaid
-flowchart LR
+flowchart TD
     subgraph Clients["Clients & AI"]
         WebMenu["Customer Web Menu (React)"]
         WAAgent["WhatsApp AI Agent (Go)"]
