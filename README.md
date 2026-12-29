@@ -45,50 +45,47 @@ PartiuMenu runs **separate AI workflows with strict permission boundaries** — 
 ## System Architecture
 
 ```mermaid
-flowchart TD
-    subgraph Clients["Clients & Channels"]
+flowchart LR
+    subgraph Clients["Clients & AI"]
         WebMenu["Customer Web Menu (React)"]
-        WAUser["Customer on WhatsApp"]
-        MerchantUI["Merchant Admin, KDS & Apps (React / Expo)"]
-        DriverApp["Driver App (Background GPS)"]
-    end
-
-    subgraph AI["AI Layer"]
-        WAAgent["WhatsApp Ordering Agent (Go)"]
-        Copilot["Virtual Manager & RAG (FastAPI / LangGraph)"]
+        WAAgent["WhatsApp AI Agent (Go)"]
+        MerchantUI["Merchant Admin, KDS & Apps"]
+        Copilot["Virtual Manager (FastAPI / LangGraph)"]
+        DriverApp["Driver App (GPS)"]
     end
 
     subgraph Core["Core Microservices"]
-        Orders["Orders & Live Tracking (Go + SSE)"]
-        Laravel["Catalog, Stores, CRM & Fiscal (Laravel)"]
-        POS["POS & Cash Register (Java / Spring Boot)"]
+        Orders["Orders & Tracking (Go + SSE)"]
+        Laravel["Catalog, Stores & Fiscal (Laravel)"]
+        POS["POS & Cash (Java / Spring Boot)"]
         Payments["Payments (Go — Pix & Card)"]
     end
 
-    subgraph Bus["Event-Driven Backbone"]
-        MQ["RabbitMQ Event Bus (Transactional Outbox + Idempotent Consumers + DLQ)"]
+    subgraph Bus["Event Backbone"]
+        MQ["RabbitMQ (Outbox + DLQ)"]
     end
 
-    subgraph Edge["Workers, Local Bridges & External APIs"]
-        Workers["Notifications, Inventory & Sync Workers (Go / Laravel)"]
-        LocalBridge["Local Print Agent (ESC/POS) & C# .NET TEF / DF-e Bridge"]
-        External["External APIs (iFood · 99Food · Meta WhatsApp · Pagar.me · SEFAZ)"]
+    subgraph Edge["Workers & External"]
+        Workers["Notifications, Inventory & Sync"]
+        LocalBridge["Print (ESC/POS) & C# TEF / DF-e"]
+        External["iFood · 99Food · Meta · Pagar.me · SEFAZ"]
     end
 
     WebMenu --> Orders
     WebMenu --> Laravel
-    WAUser --> WAAgent --> Orders
+    WAAgent --> Orders
     DriverApp --> Orders
     MerchantUI --> Laravel
     MerchantUI --> Orders
     MerchantUI --> POS
-    MerchantUI --> Copilot --> Laravel
+    MerchantUI --> Copilot
+    Copilot --> Laravel
     Copilot --> Orders
 
     Orders <--> MQ
     Laravel <--> MQ
-    Payments <--> MQ
     POS <--> MQ
+    Payments <--> MQ
 
     MQ --> Workers
     POS --> LocalBridge
