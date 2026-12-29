@@ -1,78 +1,124 @@
-# PartiuMenu — Production AI Delivery Platform
+# PartiuMenu — Production AI Delivery, POS & Restaurant Operations Platform
 
-PartiuMenu is a delivery and digital-menu platform for restaurants, built from zero by Alisson Costa. It combines customer ordering, merchant operations, POS, payments, marketplace integrations and AI agents in one production system.
+PartiuMenu is an end-to-end delivery, digital menu, POS, fiscal, and AI operations platform for restaurants, architected and built from zero by **Alisson Costa**. It runs in production across web, mobile (3 Android apps on Google Play), desktop/local bridges, and polyglot backend microservices.
 
-Product: https://partiumenu.com.br
+- **Product:** https://partiumenu.com.br
+- **Google Play Apps:** [Merchant](https://play.google.com/store/apps/details?id=br.com.partiumenu.lojista) · [Driver](https://play.google.com/store/apps/details?id=br.com.partiumenu.driver) · [Waiter](https://play.google.com/store/apps/details?id=br.com.partiumenu.garcom)
 
-> This repository is a public case study. The production codebase remains private; no customer data, credentials or proprietary source code are published here.
+> **Note:** This repository is a public engineering case study. The production monorepo remains private; no customer data, credentials, infrastructure secrets, or proprietary source code are published here.
 
-## What it does
+---
 
-- Digital menu and customer ordering
-- WhatsApp ordering agent with text and audio understanding
-- Virtual manager for merchants inside the admin panel
-- POS for counter and table operations
-- Payments and order lifecycle management
-- iFood and 99Food integration work
-- Merchant, driver and waiter Android apps published on Google Play
-- CRM and prospecting workflow for restaurant acquisition
+## Product Surface
 
-## AI agents in production
+- **Customer Digital Menu & Checkout:** Mobile-first storefront with delivery area validation, dynamic channel pricing, Pix/card checkout, coupons, order origin tracking, and real-time order status.
+- **Merchant Admin, KDS & Table Management:** Live order queue, Kitchen Display System (KDS), table/tab management, channel-specific pricing (dine-in, own delivery, iFood, 99Food), CRM campaigns, and growth analytics.
+- **Counter POS & Cash Register:** Fast counter checkout, cash drawer sessions (open/supply/bleed/close with live variance calculation), split receipts, ESC/POS thermal printing, and Windows TEF card-terminal bridge.
+- **Brazilian Fiscal Compliance (NFC-e / SEFAZ):** Single and batch NFC-e issuance, A1 digital certificate handling, and SEFAZ DF-e document distribution.
+- **Live Delivery Tracking:** Background GPS streaming from the Driver Android app into the Go orders service, pushed to customers via Server-Sent Events (SSE).
+- **Marketplace Integrations:** Bi-directional order lifecycle, menu publishing, real-time item/option availability sync, and financial reconciliation with **iFood** and **99Food**.
+- **Inventory & Purchasing:** Ingredient stock control and automated supplier invoice/purchase import.
+- **3 Published Mobile Apps (Google Play):** Dedicated **Merchant**, **Driver**, and **Waiter** apps built with React Native / Expo.
 
-PartiuMenu has two different agents, with different permissions:
+---
 
-### Customer WhatsApp agent
+## AI in Production
 
-Helps customers find products, build a cart, check delivery fees, create orders, follow order status and transfer to a human when needed. Audio messages are transcribed before the agent acts. The agent uses a small, controlled tool set instead of direct database access.
+PartiuMenu runs **separate AI workflows with strict permission boundaries** — LLMs propose actions or generate content, while deterministic backend services enforce pricing, state transitions, and authorization.
 
-### Merchant virtual manager
+### 1. Customer WhatsApp Ordering Agent
+- Handles inbound text and **voice notes (transcribed before reasoning)**.
+- Searches the store catalog, checks delivery fees, builds carts, creates orders, answers live order-status questions, and escalates to a human operator when needed.
+- Calls a narrow, authenticated tool set — never queries databases directly.
 
-Helps the restaurant owner operate the business from the admin panel. It can read operational data and prepare write actions, but consequential changes wait for merchant confirmation. The model proposes; deterministic backend rules decide.
+### 2. Merchant Virtual Manager (Copilot + RAG)
+- Embedded inside the merchant dashboard using **Python / FastAPI / LangGraph**.
+- Reads live operational metrics, orders, and store configuration to answer business questions and prepare operational changes.
+- **Human-in-the-loop by design:** consequential writes are staged for explicit merchant approval before execution.
 
-## Architecture
+### 3. Catalog & Operations AI
+- **Batch Menu Description Enhancer:** Improves product copy at scale with before/after review while programmatically preserving critical measurements (weights, volumes, portion sizes).
+- **Purchase & Invoice Import:** Assists merchants in turning supplier invoices into structured inventory entries.
+
+---
+
+## System Architecture
 
 ```mermaid
 flowchart LR
-    Customer[Customer on WhatsApp or digital menu] --> Agent[WhatsApp AI agent]
-    Merchant[Merchant admin and POS] --> Manager[Virtual manager]
-    Agent --> Tools[Controlled tools and internal APIs]
-    Manager --> Tools
-    Tools --> Core[Orders, catalog, payments and stores]
-    Core --> Outbox[Transactional outbox]
-    Outbox --> Queue[RabbitMQ with DLQ]
-    Queue --> Workers[Notifications, printing, tracking and integrations]
-    Core --> Marketplaces[iFood and 99Food]
-    Core --> Apps[Merchant, driver and waiter apps]
+    Customer["Customer (Web Menu & WhatsApp)"] --> WA["WhatsApp AI Agent (Go)"]
+    Merchant["Merchant Admin, POS & Apps"] --> Copilot["Virtual Manager (FastAPI / LangGraph)"]
+    Driver["Driver App (Background GPS)"] --> Orders["Orders & Tracking Service (Go)"]
+
+    WA --> Core["Core APIs (Go + Laravel)"]
+    Copilot --> Core
+    Merchant --> Core
+    Core --> Orders
+
+    Orders --> Outbox["Transactional Outbox"]
+    Outbox --> MQ["RabbitMQ + DLQ"]
+    MQ --> Workers["Notifications, Printing, Tracking & Sync Workers"]
+
+    Orders --> SSE["SSE Live Streams (Kitchen, Merchant & Tracking)"]
+    Core --> Marketplaces["iFood & 99Food APIs"]
+    Core --> Payments["Pix & Card Payments (Go)"]
+    Merchant --> LocalBridge["Local Print (ESC/POS) & C# TEF / DF-e Bridge"]
 ```
 
-The core order, payment and notification flows use transactional outbox, RabbitMQ, dead-letter queues and idempotency so retries do not duplicate orders or payments. Other parts of the system are intentionally synchronous where that is simpler and safer.
+---
 
-## Stack
+## Service Ownership & Polyglot Boundaries
 
-- Go for high-throughput services, WhatsApp flow, orders, payments, notifications and tracking
-- PHP/Laravel for catalog, stores, billing and business APIs
-- Python/FastAPI/LangGraph for the merchant copilot and RAG workflows
-- Node.js/TypeScript and React for web experiences
-- C#/.NET for desktop POS work
-- Java/Spring Boot for POS-related services
-- PostgreSQL, Redis, RabbitMQ, Docker and Kubernetes
+Each language and runtime was chosen for its operational fit rather than dogma:
 
-## Engineering decisions
+| Layer / Service | Stack | Responsibility |
+| :--- | :--- | :--- |
+| **Orders, Tracking & Webhooks** (`orders`) | Go, PostgreSQL, Redis | Source of truth for orders, shared state machine, SSE live streams, driver GPS tracking, marketplace webhooks |
+| **Payments** (`payments`) | Go | Pix & card charge orchestration with deterministic idempotency keys and circuit breakers |
+| **WhatsApp & Notifications** (`whatsapp`, `notifications`) | Go, RabbitMQ | High-throughput WhatsApp messaging, audio transcription pipeline, transactional notifications |
+| **Shared Go Kit** (`kit`) | Go | Correlation IDs (`X-Correlation-ID`), retries, timeouts, and circuit breakers shared across Go services |
+| **Core Business & Catalog API** (`backend`) | PHP / Laravel, PostgreSQL, Redis | Stores, catalog, channel pricing, billing, CRM, fiscal orchestration, iFood & 99Food catalog/finance sync |
+| **AI Copilot, RAG & Purchase Import** (`copilot`, `rag`, `purchase-import`) | Python, FastAPI, LangGraph | Merchant virtual manager, retrieval-augmented context, supplier invoice parsing |
+| **POS Engine & Cloud Sync** (`pos`) | Java / Spring Boot | Counter POS workflows, local-to-cloud synchronization |
+| **TEF & SEFAZ DF-e Bridge** (`tef`) | C# / .NET 10, SQLite | Windows loopback bridge for card terminals (TEF) and SEFAZ DF-e queries with A1 certificates |
+| **Thermal Printing** (`print`) | Local Print Agent | Network/USB ESC/POS receipt and kitchen ticket printing |
+| **Web Apps** (`admin-dashboard`, `customer-app`, `landingpage`, `crm`) | TypeScript, React, Tailwind CSS | Merchant panel, customer digital menu, marketing site, and sales CRM |
+| **Mobile Apps** (`merchant-app`, `driver-app`, `waiter-app`) | React Native, Expo, TypeScript | Dedicated Android apps for store owners, delivery drivers (background GPS), and table waiters |
 
-- **Human confirmation before consequential writes:** AI can prepare an action, but the merchant approves it.
-- **Tools instead of database access:** agents call authenticated internal APIs with narrow permissions.
-- **Idempotency on critical paths:** repeated webhooks and confirmations must not create duplicate orders or payments.
-- **Outbox before events:** state change and event publication are kept consistent.
-- **Deterministic money rules:** prices, fees, totals and commissions come from backend rules, never from free-form model text.
-- **Separate agents, separate permissions:** customer ordering and merchant management do not share the same authority.
+---
 
-## Published apps
+## Key Engineering Decisions
 
-- Merchant app: https://play.google.com/store/apps/details?id=br.com.partiumenu.lojista
-- Waiter app: https://play.google.com/store/apps/details?id=br.com.partiumenu.garcom
+- **Contract-first across PHP and Go:** Cross-service HTTP payloads, events, and the order state machine (`order-status-transitions.v1.json`) live in a shared `contracts/` directory with JSON Schemas and parity tests on both sides.
+- **Transactional Outbox + Idempotent Consumers:** Every domain event is written in the same database transaction as the state change, published to RabbitMQ, deduplicated by `event_id`, and routed to dead-letter queues after bounded retries.
+- **Idempotent Payments & Resilience:** External calls (payment gateway, iFood, 99Food, Meta) run with strict timeouts, circuit breakers, and deterministic idempotency keys (`order-{id}`, `card-order-{id}`) so retries never double-charge.
+- **Deterministic Money Rules:** Prices, channel markups, delivery fees, discounts, and marketplace commissions are computed exclusively by backend rules — never trusted from client input or LLM output.
+- **Zero Cross-Database Coupling:** Services never read another service's database; store metadata is replicated asynchronously via `store.snapshot_changed.v1` events.
+- **Multi-Tenant Isolation:** Store-scoped authorization is enforced on every merchant route, credentials cached in memory/Redis are encrypted, and secrets are stripped from logs and events.
 
-## About the builder
+---
 
-Built by Alisson Costa, AI Engineer, Software Engineer and Senior Full-Stack Developer with almost 10 years of experience, including international team work.
+## Tech Stack
 
-LinkedIn: https://www.linkedin.com/in/alisson-costa-pereira/
+- **Backend & Microservices:** Go, PHP (Laravel), Python (FastAPI, LangGraph), Java (Spring Boot), C# (.NET 10)
+- **Frontend & Mobile:** TypeScript, React, Tailwind CSS, React Native, Expo
+- **Data & Messaging:** PostgreSQL (with PgBouncer), Redis, RabbitMQ, SQLite
+- **Infrastructure & Edge:** Kubernetes (k3s), Docker, Cloudflare Workers, GitHub Actions, Server-Sent Events (SSE)
+- **Testing & Quality:** Go race detector (`go test -race`), PHPUnit, Playwright E2E, TypeScript strict checks, load testing
+
+---
+
+## Published Apps (Google Play)
+
+- **Merchant App (Lojista):** https://play.google.com/store/apps/details?id=br.com.partiumenu.lojista
+- **Driver App (Entregador):** https://play.google.com/store/apps/details?id=br.com.partiumenu.driver
+- **Waiter App (Garçom):** https://play.google.com/store/apps/details?id=br.com.partiumenu.garcom
+
+---
+
+## About the Builder
+
+Built by **Alisson Costa** — AI Engineer, Software Engineer, and Senior Full-Stack Developer with ~10 years of experience delivering production systems, including international engineering teams.
+
+- **LinkedIn:** https://www.linkedin.com/in/alisson-costa-pereira/
+- **Product:** https://partiumenu.com.br
