@@ -45,24 +45,58 @@ PartiuMenu runs **separate AI workflows with strict permission boundaries** — 
 ## System Architecture
 
 ```mermaid
-flowchart LR
-    Customer["Customer (Web Menu & WhatsApp)"] --> WA["WhatsApp AI Agent (Go)"]
-    Merchant["Merchant Admin, POS & Apps"] --> Copilot["Virtual Manager (FastAPI / LangGraph)"]
-    Driver["Driver App (Background GPS)"] --> Orders["Orders & Tracking Service (Go)"]
+flowchart TD
+    subgraph Clients["Clients & Channels"]
+        WebMenu["Customer Web Menu (React)"]
+        WAUser["Customer on WhatsApp"]
+        MerchantUI["Merchant Admin, KDS & Apps (React / Expo)"]
+        DriverApp["Driver App (Background GPS)"]
+    end
 
-    WA --> Core["Core APIs (Go + Laravel)"]
-    Copilot --> Core
-    Merchant --> Core
-    Core --> Orders
+    subgraph AI["AI Layer"]
+        WAAgent["WhatsApp Ordering Agent (Go)"]
+        Copilot["Virtual Manager & RAG (FastAPI / LangGraph)"]
+    end
 
-    Orders --> Outbox["Transactional Outbox"]
-    Outbox --> MQ["RabbitMQ + DLQ"]
-    MQ --> Workers["Notifications, Printing, Tracking & Sync Workers"]
+    subgraph Core["Core Microservices"]
+        Orders["Orders & Live Tracking (Go + SSE)"]
+        Laravel["Catalog, Stores, CRM & Fiscal (Laravel)"]
+        POS["POS & Cash Register (Java / Spring Boot)"]
+        Payments["Payments (Go — Pix & Card)"]
+    end
 
-    Orders --> SSE["SSE Live Streams (Kitchen, Merchant & Tracking)"]
-    Core --> Marketplaces["iFood & 99Food APIs"]
-    Core --> Payments["Pix & Card Payments (Go)"]
-    Merchant --> LocalBridge["Local Print (ESC/POS) & C# TEF / DF-e Bridge"]
+    subgraph Bus["Event-Driven Backbone"]
+        MQ["RabbitMQ Event Bus (Transactional Outbox + Idempotent Consumers + DLQ)"]
+    end
+
+    subgraph Edge["Workers, Local Bridges & External APIs"]
+        Workers["Notifications, Inventory & Sync Workers (Go / Laravel)"]
+        LocalBridge["Local Print Agent (ESC/POS) & C# .NET TEF / DF-e Bridge"]
+        External["External APIs (iFood · 99Food · Meta WhatsApp · Pagar.me · SEFAZ)"]
+    end
+
+    WebMenu --> Orders
+    WebMenu --> Laravel
+    WAUser --> WAAgent --> Orders
+    DriverApp --> Orders
+    MerchantUI --> Laravel
+    MerchantUI --> Orders
+    MerchantUI --> POS
+    MerchantUI --> Copilot --> Laravel
+    Copilot --> Orders
+
+    Orders <--> MQ
+    Laravel <--> MQ
+    Payments <--> MQ
+    POS <--> MQ
+
+    MQ --> Workers
+    POS --> LocalBridge
+    Workers --> LocalBridge
+    Workers --> External
+    Payments --> External
+    Laravel --> External
+    External --> Orders
 ```
 
 ---
